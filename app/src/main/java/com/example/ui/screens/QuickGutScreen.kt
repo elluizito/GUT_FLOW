@@ -58,12 +58,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.billing.BillingProducts
 import com.example.data.local.entity.PriorityLevel
 import com.example.ui.theme.FlowCrimsonCritical
 import com.example.ui.theme.FlowCyanPrimary
 import com.example.ui.theme.FlowEmeraldLow
 import com.example.ui.theme.FlowOrangeHigh
 import com.example.ui.theme.FlowYellowMedium
+import com.example.ui.theme.GoldAccent
 import com.example.ui.viewmodel.GutFlowViewModel
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -71,9 +75,13 @@ import com.example.ui.viewmodel.GutFlowViewModel
 fun QuickGutScreen(
     viewModel: GutFlowViewModel,
     onTaskCreated: () -> Unit,
+    onOpenPaywall: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+    val isPro by viewModel.isPro.collectAsStateWithLifecycle()
+    val pendingTasks by viewModel.pendingTasks.collectAsStateWithLifecycle()
+    val canCreateMore by viewModel.canCreateMoreTasks.collectAsStateWithLifecycle()
 
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -355,10 +363,42 @@ fun QuickGutScreen(
                     }
                 }
 
+                // Contador suave de tarefas no plano gratuito
+                if (!isPro) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Fila gratuita: ${pendingTasks.size}/${BillingProducts.FREE_ACTIVE_TASKS_LIMIT} tarefas ativas",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (!canCreateMore) FlowOrangeHigh else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Surface(
+                            onClick = {
+                                onOpenPaywall("Desbloqueie tarefas ativas ilimitadas na sua fila GUT com o GUTFlow Pro.")
+                            },
+                            shape = RoundedCornerShape(6.dp),
+                            color = GoldAccent.copy(alpha = 0.14f),
+                            modifier = Modifier.testTag("btn_quickgut_upgrade_pro")
+                        ) {
+                            Text(
+                                text = "Pro = Ilimitadas",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = GoldAccent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
                 // Botão de Salvar (Sempre Visível sem precisar fazer scroll)
                 Button(
                     onClick = {
-                        if (title.isNotBlank()) {
+                        if (!canCreateMore) {
+                            onOpenPaywall("Você atingiu o limite de ${BillingProducts.FREE_ACTIVE_TASKS_LIMIT} tarefas ativas do plano gratuito. Conclua uma tarefa ou assine o GUTFlow Pro para tarefas ilimitadas.")
+                        } else if (title.isNotBlank()) {
                             viewModel.addNewTask(
                                 title = title,
                                 description = description,
@@ -370,18 +410,25 @@ fun QuickGutScreen(
                             onTaskCreated()
                         }
                     },
-                    enabled = title.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = FlowCyanPrimary),
+                    enabled = if (!canCreateMore) true else title.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (!canCreateMore) GoldAccent else FlowCyanPrimary,
+                        contentColor = if (!canCreateMore) Color(0xFF090D16) else Color.White
+                    ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("btn_save_gut_task")
                 ) {
-                    Icon(imageVector = Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = if (!canCreateMore) Icons.Default.WorkspacePremium else Icons.Default.Save,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Priorizar & Salvar Tarefa",
+                        text = if (!canCreateMore) "Desbloquear Tarefas Ilimitadas (Pro)" else "Priorizar & Salvar Tarefa",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                 }

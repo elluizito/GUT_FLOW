@@ -91,7 +91,7 @@ class GutFlowRepository(
         val earnedXp = task.xpReward
         val newTotalXp = profile.xp + earnedXp
         val newCompletedCount = profile.completedTasksCount + 1
-        val newCriticalSolved = if (task.gutScore >= 100) profile.criticalTasksSolved + 1 else profile.criticalTasksSolved
+        val newCriticalSolved = if (task.gutScore >= 60) profile.criticalTasksSolved + 1 else profile.criticalTasksSolved
 
         // Calculate Level: each 200 XP is a level
         val newLevel = (newTotalXp / 200) + 1
@@ -116,10 +116,10 @@ class GutFlowRepository(
         )
 
         // Achievements check
-        if (task.gutScore >= 100) {
+        if (task.gutScore >= 60) {
             achievementDao.unlock("crisis_tamer", now)
         }
-        if (newCompletedCount >= 10) {
+        if (newCompletedCount >= 5) {
             achievementDao.unlock("productivity_titan", now)
         }
         if (updatedStreak >= 3) {
@@ -159,6 +159,24 @@ class GutFlowRepository(
 
         achievementDao.unlock("focus_master", System.currentTimeMillis())
         return earnedXp
+    }
+
+    suspend fun resetAllProgress() {
+        taskDao.deleteAllTasks()
+        userProfileDao.insertOrUpdate(
+            UserProfileEntity(
+                id = 1,
+                xp = 0,
+                level = 1,
+                currentStreak = 0,
+                lastActiveDate = "",
+                totalFocusMinutes = 0,
+                completedTasksCount = 0,
+                evaluatedTasksCount = 0,
+                criticalTasksSolved = 0
+            )
+        )
+        achievementDao.resetAllAchievements()
     }
 
     suspend fun resetDemoData() {

@@ -9,7 +9,7 @@ data class UserProfileEntity(
     val id: Int = 1,
     val xp: Int = 0,
     val level: Int = 1,
-    val currentStreak: Int = 1,
+    val currentStreak: Int = 0,
     val lastActiveDate: String = "",
     val totalFocusMinutes: Int = 0,
     val completedTasksCount: Int = 0,

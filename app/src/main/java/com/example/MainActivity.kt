@@ -46,6 +46,13 @@ import com.example.ui.viewmodel.GutFlowViewModelFactory
 import com.example.ui.viewmodel.XpCelebrationEvent
 import kotlinx.coroutines.flow.collectLatest
 
+import androidx.compose.runtime.DisposableEffect
+import com.example.ui.screens.AuthScreen
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+
 enum class ScreenTab(
     val title: String,
     val selectedIcon: ImageVector,
@@ -76,105 +83,154 @@ fun GUTFlowApp() {
         factory = GutFlowViewModelFactory(application)
     )
 
-    var currentTab by remember { mutableStateOf(ScreenTab.DASHBOARD) }
-    var isFocusActive by remember { mutableStateOf(false) }
-    var activeCelebration by remember { mutableStateOf<XpCelebrationEvent?>(null) }
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(Firebase.auth.currentUser) }
 
-    // Listen to XP celebration events (task complete, focus complete, level up)
-    LaunchedEffect(Unit) {
-        viewModel.celebrationEvent.collectLatest { event ->
-            activeCelebration = event
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+            viewModel.currentGoogleUser.value = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose {
+            Firebase.auth.removeAuthStateListener(listener)
         }
     }
 
-    // Handle back button on sub-screens to return to Dashboard
-    if (isFocusActive) {
-        BackHandler {
-            isFocusActive = false
-        }
-    } else if (currentTab != ScreenTab.DASHBOARD) {
-        BackHandler {
-            currentTab = ScreenTab.DASHBOARD
-        }
-    }
+    if (currentUser == null) {
+        AuthScreen(
+            onAuthSuccess = {
+                currentUser = Firebase.auth.currentUser
+                viewModel.currentGoogleUser.value = currentUser
+            }
+        )
+    } else {
+        var currentTab by remember { mutableStateOf(ScreenTab.DASHBOARD) }
+        var isFocusActive by remember { mutableStateOf(false) }
+        var showPaywall by remember { mutableStateOf(false) }
+        var paywallReason by remember { mutableStateOf<String?>(null) }
+        var activeCelebration by remember { mutableStateOf<XpCelebrationEvent?>(null) }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                modifier = Modifier.testTag("bottom_nav_bar")
-            ) {
-                ScreenTab.entries.forEach { tab ->
-                    val isSelected = !isFocusActive && currentTab == tab
-                    NavigationBarItem(
-                        selected = isSelected,
-                        onClick = {
-                            isFocusActive = false
-                            currentTab = tab
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.title,
-                                modifier = Modifier.size(28.dp)
+        val openPaywall: (String?) -> Unit = { reason ->
+            paywallReason = reason
+            showPaywall = true
+        }
+
+        // Listen to XP celebration events (task complete, focus complete, level up)
+        LaunchedEffect(Unit) {
+            viewModel.celebrationEvent.collectLatest { event ->
+                activeCelebration = event
+            }
+        }
+
+        // Handle back button on overlays and sub-screens
+        if (showPaywall) {
+            BackHandler {
+                showPaywall = false
+                paywallReason = null
+            }
+        } else if (isFocusActive) {
+            BackHandler {
+                isFocusActive = false
+            }
+        } else if (currentTab != ScreenTab.DASHBOARD) {
+            BackHandler {
+                currentTab = ScreenTab.DASHBOARD
+            }
+        }
+
+        if (showPaywall) {
+            com.example.ui.screens.PaywallScreen(
+                viewModel = viewModel,
+                triggerReason = paywallReason,
+                onClose = {
+                    showPaywall = false
+                    paywallReason = null
+                }
+            )
+        } else {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                bottomBar = {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 6.dp,
+                        modifier = Modifier.testTag("bottom_nav_bar")
+                    ) {
+                        ScreenTab.entries.forEach { tab ->
+                            val isSelected = !isFocusActive && currentTab == tab
+                            NavigationBarItem(
+                                selected = isSelected,
+                                onClick = {
+                                    isFocusActive = false
+                                    currentTab = tab
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.title,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                },
+                                alwaysShowLabel = false,
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = FlowCyanPrimary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    indicatorColor = FlowCyanPrimary.copy(alpha = 0.16f)
+                                ),
+                                modifier = Modifier.testTag("nav_item_${tab.name.lowercase()}")
                             )
-                        },
-                        alwaysShowLabel = false,
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = FlowCyanPrimary,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            indicatorColor = FlowCyanPrimary.copy(alpha = 0.16f)
-                        ),
-                        modifier = Modifier.testTag("nav_item_${tab.name.lowercase()}")
-                    )
+                        }
+                    }
                 }
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            if (isFocusActive) {
-                FocusModeScreen(
-                    viewModel = viewModel,
-                    onClose = { isFocusActive = false }
-                )
-            } else {
-                when (currentTab) {
-                    ScreenTab.DASHBOARD -> {
-                        DashboardScreen(
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (isFocusActive) {
+                        FocusModeScreen(
                             viewModel = viewModel,
-                            onNavigateToNewTask = { currentTab = ScreenTab.QUICK_GUT },
-                            onStartFocus = { taskId ->
-                                viewModel.linkTaskToPomodoro(taskId)
-                                isFocusActive = true
+                            onClose = { isFocusActive = false },
+                            onOpenPaywall = openPaywall
+                        )
+                    } else {
+                        when (currentTab) {
+                            ScreenTab.DASHBOARD -> {
+                                DashboardScreen(
+                                    viewModel = viewModel,
+                                    onNavigateToNewTask = { currentTab = ScreenTab.QUICK_GUT },
+                                    onStartFocus = { taskId ->
+                                        viewModel.linkTaskToPomodoro(taskId)
+                                        isFocusActive = true
+                                    },
+                                    onOpenPaywall = openPaywall
+                                )
                             }
-                        )
+                            ScreenTab.QUICK_GUT -> {
+                                QuickGutScreen(
+                                    viewModel = viewModel,
+                                    onTaskCreated = { currentTab = ScreenTab.DASHBOARD },
+                                    onOpenPaywall = openPaywall
+                                )
+                            }
+                            ScreenTab.PROFILE -> {
+                                ProfileAchievementsScreen(
+                                    viewModel = viewModel,
+                                    onOpenPaywall = openPaywall
+                                )
+                            }
+                        }
                     }
-                    ScreenTab.QUICK_GUT -> {
-                        QuickGutScreen(
-                            viewModel = viewModel,
-                            onTaskCreated = { currentTab = ScreenTab.DASHBOARD }
-                        )
-                    }
-                    ScreenTab.PROFILE -> {
-                        ProfileAchievementsScreen(
-                            viewModel = viewModel
+
+                    // Celebration Modal overlay
+                    activeCelebration?.let { event ->
+                        XpCelebrationDialog(
+                            event = event,
+                            onDismiss = { activeCelebration = null }
                         )
                     }
                 }
-            }
-
-            // Celebration Modal overlay
-            activeCelebration?.let { event ->
-                XpCelebrationDialog(
-                    event = event,
-                    onDismiss = { activeCelebration = null }
-                )
             }
         }
     }

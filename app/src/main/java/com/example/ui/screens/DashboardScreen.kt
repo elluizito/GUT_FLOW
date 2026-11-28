@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
@@ -90,9 +91,12 @@ fun DashboardScreen(
     viewModel: GutFlowViewModel,
     onNavigateToNewTask: () -> Unit,
     onStartFocus: (taskId: Long) -> Unit,
+    onOpenPaywall: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val isPro by viewModel.isPro.collectAsStateWithLifecycle()
     val topTask by viewModel.topTask.collectAsStateWithLifecycle()
     val filteredTasks by viewModel.filteredTasks.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
@@ -110,7 +114,7 @@ fun DashboardScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // A. Header com Gamificação condensada (Nv. 1 + Streak lado a lado no topo absoluto)
+        // A. Header com Gamificação condensada (PRO + Nv. 1 + Streak lado a lado no topo absoluto)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -118,11 +122,30 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text(
-                        text = "GUTFlow",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "GUTFlow",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Surface(
+                            onClick = { onOpenPaywall(null) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isPro) com.example.ui.theme.GoldAccent else com.example.ui.theme.GoldAccent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, com.example.ui.theme.GoldAccent.copy(alpha = 0.7f)),
+                            modifier = Modifier.testTag("btn_dashboard_pro_badge")
+                        ) {
+                            Text(
+                                text = if (isPro) "PRO" else "SEJA PRO",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (isPro) Color(0xFF090D16) else com.example.ui.theme.GoldAccent,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = "Central de Missão",
                         style = MaterialTheme.typography.bodySmall,
@@ -295,6 +318,21 @@ fun DashboardScreen(
                                         text = "Focar Agora",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         maxLines = 1
+                                    )
+                                }
+
+                                OutlinedIconButton(
+                                    onClick = { viewModel.scheduleTaskInCalendar(context, task) },
+                                    border = BorderStroke(1.dp, FlowCyanPrimary.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("btn_calendar_top_task")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarMonth,
+                                        contentDescription = "Agendar no Google Calendar",
+                                        tint = FlowCyanPrimary,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
 
@@ -563,7 +601,8 @@ fun DashboardScreen(
                     onWhyClick = { taskForWhyDialog = task },
                     onEditClick = { taskForEditDialog = task },
                     onDeleteClick = { taskForDeleteConfirm = task },
-                    onFocusClick = { onStartFocus(task.id) }
+                    onFocusClick = { onStartFocus(task.id) },
+                    onCalendarClick = { viewModel.scheduleTaskInCalendar(context, task) }
                 )
             }
         }
@@ -626,7 +665,8 @@ private fun TaskItemCard(
     onWhyClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit,
-    onFocusClick: () -> Unit
+    onFocusClick: () -> Unit,
+    onCalendarClick: () -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -763,7 +803,6 @@ private fun TaskItemCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-
                     if (!task.isCompleted) {
                         // Focus mode link
                         IconButton(
@@ -775,6 +814,21 @@ private fun TaskItemCard(
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
                                 contentDescription = "Modo Foco",
+                                tint = FlowCyanPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        // Google Calendar Schedule
+                        IconButton(
+                            onClick = onCalendarClick,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("btn_calendar_task_${task.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = "Agendar no Google Calendar",
                                 tint = FlowCyanPrimary,
                                 modifier = Modifier.size(18.dp)
                             )

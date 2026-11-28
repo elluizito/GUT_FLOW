@@ -1,0 +1,168 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPlanTier(tier) {
+      return tier is string && tier in ['free', 'pro_monthly', 'pro_annual', 'pro_lifetime'];
+    }
+
+    function isValidSubscriptionStatus(status) {
+      return status is string && status in ['inactive', 'active', 'pending', 'expired'];
+    }
+
+    function isValidProductId(productId) {
+      return productId is string && productId in ['', 'gutflow_pro_monthly', 'gutflow_pro_annual', 'gutflow_pro_lifetime'];
+    }
+
+    function isValidUser(data) {
+      return data.userId == request.auth.uid &&
+             data.email is string && data.email.size() <= 254 &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
+             (!('xp' in data) || (data.xp is int && data.xp >= 0)) &&
+             (!('level' in data) || (data.level is int && data.level >= 1)) &&
+             (!('currentStreak' in data) || (data.currentStreak is int && data.currentStreak >= 0)) &&
+             (!('completedTasksCount' in data) || (data.completedTasksCount is int && data.completedTasksCount >= 0)) &&
+             (!('evaluatedTasksCount' in data) || (data.evaluatedTasksCount is int && data.evaluatedTasksCount >= 0)) &&
+             (!('criticalTasksSolved' in data) || (data.criticalTasksSolved is int && data.criticalTasksSolved >= 0)) &&
+             (!('totalFocusMinutes' in data) || (data.totalFocusMinutes is int && data.totalFocusMinutes >= 0)) &&
+             (!('calendarSyncEnabled' in data) || (data.calendarSyncEnabled is bool)) &&
+             (!('planTier' in data) || isValidPlanTier(data.planTier)) &&
+             (!('isPro' in data) || (data.isPro is bool)) &&
+             (!('subscriptionStatus' in data) || isValidSubscriptionStatus(data.subscriptionStatus)) &&
+             (!('subscriptionProductId' in data) || isValidProductId(data.subscriptionProductId)) &&
+             (!('streakShields' in data) || (data.streakShields is int && data.streakShields >= 0 && data.streakShields <= 10)) &&
+             (!('customFocusMinutes' in data) || (data.customFocusMinutes is int && data.customFocusMinutes >= 5 && data.customFocusMinutes <= 90));
+    }
+
+    function isValidTask(data) {
+      return data.userId == request.auth.uid &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+             (!('category' in data) || (data.category is string && data.category.size() <= 50)) &&
+             data.gravity is int && data.gravity >= 1 && data.gravity <= 5 &&
+             data.urgency is int && data.urgency >= 1 && data.urgency <= 5 &&
+             data.trend is int && data.trend >= 1 && data.trend <= 5 &&
+             data.gutScore is int && data.gutScore >= 1 && data.gutScore <= 125 &&
+             data.isCompleted is bool &&
+             (!('calendarEventId' in data) || (data.calendarEventId is string && data.calendarEventId.size() <= 250)) &&
+             (!('scheduledDate' in data) || (data.scheduledDate is string && data.scheduledDate.size() <= 50));
+    }
+
+    function isValidBillingRecord(data) {
+      return data.userId == request.auth.uid &&
+             data.productId is string && data.productId in ['gutflow_pro_monthly', 'gutflow_pro_annual', 'gutflow_pro_lifetime'] &&
+             (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 128)) &&
+             data.purchaseType is string && data.purchaseType in ['subs', 'inapp'] &&
+             data.status is string && data.status in ['purchased', 'pending', 'acknowledged'] &&
+             data.acknowledged is bool;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false; // Users cannot be enumerated
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUser(incoming());
+
+      allow update: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUser(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'photoUrl', 'xp', 'level', 'currentStreak',
+                         'completedTasksCount', 'evaluatedTasksCount', 'criticalTasksSolved',
+                         'totalFocusMinutes', 'calendarSyncEnabled',
+                         'planTier', 'isPro', 'subscriptionStatus', 'subscriptionProductId',
+                         'streakShields', 'customFocusMinutes', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Subcollection: tasks
+      match /tasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(taskId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'title', 'gravity', 'urgency', 'trend', 'gutScore', 'isCompleted', 'createdAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidTask(incoming());
+
+        allow update: if isOwner(userId) && isValidId(taskId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidTask(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'description', 'category', 'gravity', 'urgency', 'trend',
+                           'gutScore', 'isCompleted', 'calendarEventId', 'scheduledDate', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      // Subcollection: billingRecords (audit trail for Play Billing purchases)
+      match /billingRecords/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(recordId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'productId', 'purchaseType', 'status', 'acknowledged', 'createdAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidBillingRecord(incoming());
+
+        allow update: if isOwner(userId) && isValidId(recordId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().productId == existing().productId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidBillingRecord(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'acknowledged', 'updatedAt'
+                         ]);
+
+        allow delete: if false; // Preserve billing audit trail
+      }
+    }
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Perfil de usuário, estatísticas de gamificação e status de assinatura GUTFlow Pro",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID do proprietário"
+        },
+        "email": {
+          "type": "string",
+          "description": "E-mail do usuário autenticado"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nome de exibição"
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "URL da foto do avatar"
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Pontos de experiência acumulados"
+        },
+        "level": {
+          "type": "integer",
+          "description": "Nível de maestria do usuário"
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Sequência de dias ativos"
+        },
+        "completedTasksCount": {
+          "type": "integer",
+          "description": "Total de tarefas concluídas"
+        },
+        "evaluatedTasksCount": {
+          "type": "integer",
+          "description": "Total de tarefas avaliadas na matriz GUT"
+        },
+        "criticalTasksSolved": {
+          "type": "integer",
+          "description": "Tarefas críticas (score >= 100) solucionadas"
+        },
+        "totalFocusMinutes": {
+          "type": "integer",
+          "description": "Minutos em modo foco"
+        },
+        "calendarSyncEnabled": {
+          "type": "boolean",
+          "description": "Se a sincronização de tarefas com o Google Calendar está ativada"
+        },
+        "planTier": {
+          "type": "string",
+          "enum": ["free", "pro_monthly", "pro_annual", "pro_lifetime"],
+          "description": "Plano ativo do usuário no GUTFlow"
+        },
+        "isPro": {
+          "type": "boolean",
+          "description": "Indicador de acesso GUTFlow Pro"
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "enum": ["inactive", "active", "pending", "expired"],
+          "description": "Estado atual da assinatura Google Play"
+        },
+        "subscriptionProductId": {
+          "type": "string",
+          "description": "SKU do produto Google Play ativo"
+        },
+        "streakShields": {
+          "type": "integer",
+          "description": "Quantidade de escudos de proteção de sequência disponíveis"
+        },
+        "customFocusMinutes": {
+          "type": "integer",
+          "description": "Duração personalizada de foco Pomodoro em minutos (Pro)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de criação do perfil (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de atualização do perfil (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["userId", "email", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Tarefa avaliada pela Matriz GUT",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID do usuário proprietário"
+        },
+        "title": {
+          "type": "string",
+          "description": "Título da tarefa"
+        },
+        "description": {
+          "type": "string",
+          "description": "Descrição ou detalhes da ação"
+        },
+        "category": {
+          "type": "string",
+          "description": "Categoria da tarefa (Trabalho, Estudo, Pessoal, etc)"
+        },
+        "gravity": {
+          "type": "integer",
+          "description": "Gravidade da tarefa (1 a 5)"
+        },
+        "urgency": {
+          "type": "integer",
+          "description": "Urgência da tarefa (1 a 5)"
+        },
+        "trend": {
+          "type": "integer",
+          "description": "Tendência de piora se adiada (1 a 5)"
+        },
+        "gutScore": {
+          "type": "integer",
+          "description": "Score calculado (G * U * T, entre 1 e 125)"
+        },
+        "isCompleted": {
+          "type": "boolean",
+          "description": "Se a tarefa foi concluída"
+        },
+        "calendarEventId": {
+          "type": "string",
+          "description": "ID do evento integrado no Google Calendar se agendado"
+        },
+        "scheduledDate": {
+          "type": "string",
+          "description": "Data ISO ou prazo para a agenda"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criação (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de atualização (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["userId", "title", "gravity", "urgency", "trend", "gutScore", "isCompleted", "createdAt"]
+    },
+    "BillingRecord": {
+      "title": "BillingRecord",
+      "description": "Registro auditável de transação Google Play Billing vinculada ao usuário",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID do usuário proprietário"
+        },
+        "productId": {
+          "type": "string",
+          "enum": ["gutflow_pro_monthly", "gutflow_pro_annual", "gutflow_pro_lifetime"],
+          "description": "Identificador do produto Google Play"
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Order ID emitido pelo Google Play"
+        },
+        "purchaseType": {
+          "type": "string",
+          "enum": ["subs", "inapp"],
+          "description": "Tipo da compra (assinatura ou vitalício)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["purchased", "pending", "acknowledged"],
+          "description": "Estado da compra"
+        },
+        "acknowledged": {
+          "type": "boolean",
+          "description": "Se a compra foi confirmada via acknowledgePurchase"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de registro da transação"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da última atualização"
+        }
+      },
+      "required": ["userId", "productId", "purchaseType", "status", "acknowledged", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Coleção raiz de perfis de usuário, isolada por UID"
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Subcoleção de tarefas da matriz GUT de cada usuário"
+    },
+    "/users/{userId}/billingRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/BillingRecord" },
+      "description": "Subcoleção de registros de transações Google Play Billing do usuário"
+    }
+  }
+}

@@ -34,4 +34,7 @@ interface AchievementDao {
 
     @Query("UPDATE achievements SET isUnlocked = 1, unlockedAt = :timestamp WHERE id = :id AND isUnlocked = 0")
     suspend fun unlock(id: String, timestamp: Long): Int
+
+    @Query("UPDATE achievements SET isUnlocked = 0, unlockedAt = NULL")
+    suspend fun resetAllAchievements()
 }

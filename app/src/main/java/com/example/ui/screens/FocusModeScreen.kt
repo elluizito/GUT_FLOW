@@ -63,6 +63,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.TaskEntity
 import com.example.ui.components.GutScoreBadge
@@ -70,6 +72,7 @@ import com.example.ui.theme.FlowAmberLight
 import com.example.ui.theme.FlowCyanLight
 import com.example.ui.theme.FlowCyanPrimary
 import com.example.ui.theme.FlowEmeraldLow
+import com.example.ui.theme.GoldAccent
 import com.example.ui.viewmodel.GutFlowViewModel
 import com.example.ui.viewmodel.PomodoroMode
 
@@ -78,11 +81,13 @@ fun FocusModeScreen(
     viewModel: GutFlowViewModel,
     onNavigateToList: () -> Unit = {},
     onClose: () -> Unit = {},
+    onOpenPaywall: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val pomodoroState by viewModel.pomodoroState.collectAsStateWithLifecycle()
     val pendingTasks by viewModel.pendingTasks.collectAsStateWithLifecycle()
     val topTask by viewModel.topTask.collectAsStateWithLifecycle()
+    val isPro by viewModel.isPro.collectAsStateWithLifecycle()
 
     val linkedTask = pendingTasks.find { it.id == pomodoroState.linkedTaskId } ?: topTask
 
@@ -147,18 +152,91 @@ fun FocusModeScreen(
             ) {
                 PomodoroMode.entries.forEach { mode ->
                     val isSelected = pomodoroState.mode == mode
+                    val displayMins = if (mode == PomodoroMode.FOCO) pomodoroState.focusDurationMinutes else mode.defaultMinutes
                     Tab(
                         selected = isSelected,
                         onClick = { viewModel.setPomodoroMode(mode) },
                         text = {
                             Text(
-                                text = "${mode.label} (${mode.defaultMinutes}m)",
+                                text = "${mode.label} (${displayMins}m)",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                 )
                             )
                         }
                     )
+                }
+            }
+        }
+
+        // Custom Focus Duration Selector (25m free; 15m / 45m / 60m Pro)
+        if (pomodoroState.mode == PomodoroMode.FOCO) {
+            item {
+                val durations = listOf(15, 25, 45, 60)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    durations.forEach { mins ->
+                        val isProOnly = mins != 25
+                        val isSelected = pomodoroState.focusDurationMinutes == mins
+                        val locked = isProOnly && !isPro
+                        Surface(
+                            onClick = {
+                                if (locked) {
+                                    onOpenPaywall("Personalize seus blocos Pomodoro (15, 45 ou 60 minutos) com o GUTFlow Pro.")
+                                } else {
+                                    viewModel.setCustomFocusMinutes(mins)
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = when {
+                                isSelected -> FlowCyanPrimary.copy(alpha = 0.2f)
+                                locked -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                else -> MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = when {
+                                    isSelected -> FlowCyanPrimary
+                                    locked -> GoldAccent.copy(alpha = 0.4f)
+                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .testTag("chip_focus_duration_${mins}m")
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                if (locked) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = "Recurso Pro",
+                                        tint = GoldAccent,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                }
+                                Text(
+                                    text = "${mins}m",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = when {
+                                        isSelected -> FlowCyanLight
+                                        locked -> GoldAccent
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

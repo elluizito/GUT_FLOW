@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
         UserProfileEntity::class,
         AchievementEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,6 +40,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "gutflow_database"
                 )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(DatabaseCallback(scope))
                     .build()
                 INSTANCE = instance
@@ -58,147 +59,87 @@ abstract class AppDatabase : RoomDatabase() {
                     }
                 }
             }
+
+            override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
+                super.onDestructiveMigration(db)
+                INSTANCE?.let { database ->
+                    scope.launch(Dispatchers.IO) {
+                        populateInitialData(database)
+                    }
+                }
+            }
         }
 
         suspend fun populateInitialData(db: AppDatabase) {
-            // Seed User Profile
+            // Começa 100% zerado: sem atividades pré-carregadas e todas as conquistas bloqueadas
             db.userProfileDao().insertOrUpdate(
                 UserProfileEntity(
                     id = 1,
-                    xp = 75,
+                    xp = 0,
                     level = 1,
-                    currentStreak = 2,
-                    lastActiveDate = java.time.LocalDate.now().toString(),
-                    totalFocusMinutes = 25,
-                    completedTasksCount = 1,
-                    evaluatedTasksCount = 4,
+                    currentStreak = 0,
+                    lastActiveDate = "",
+                    totalFocusMinutes = 0,
+                    completedTasksCount = 0,
+                    evaluatedTasksCount = 0,
                     criticalTasksSolved = 0
                 )
             )
 
-            // Seed Initial Pre-evaluated Tasks showing real GUT prioritization
-            val initialTasks = listOf(
-                TaskEntity(
-                    id = 1,
-                    title = "Corrigir falha crítica no pagamento do cliente",
-                    description = "Gargalo bloqueando novas transações da plataforma.",
-                    category = "Trabalho",
-                    gravity = 5, // Catastrófico
-                    urgency = 5, // Ação Imediata
-                    trend = 4,   // Piora rápido
-                    gutScore = 5 * 5 * 4, // 100 - Crítica!
-                    isCompleted = false,
-                    xpReward = 120
-                ),
-                TaskEntity(
-                    id = 2,
-                    title = "Entregar relatório acadêmico de métricas (KPIs)",
-                    description = "Apresentação da taxa de adesão GUT (≥70%) para o comitê.",
-                    category = "Estudo",
-                    gravity = 4,
-                    urgency = 4,
-                    trend = 4,
-                    gutScore = 4 * 4 * 4, // 64 - Alta
-                    isCompleted = false,
-                    xpReward = 84
-                ),
-                TaskEntity(
-                    id = 3,
-                    title = "Revisar backup do banco de dados e rotinas de log",
-                    description = "Verificar integridade semanal dos dados.",
-                    category = "Trabalho",
-                    gravity = 4,
-                    urgency = 3,
-                    trend = 3,
-                    gutScore = 4 * 3 * 3, // 36 - Média
-                    isCompleted = false,
-                    xpReward = 56
-                ),
-                TaskEntity(
-                    id = 4,
-                    title = "Comprar novo adaptador de monitor para estação de estudo",
-                    description = "Cabo HDMI reserva para apresentação.",
-                    category = "Pessoal",
-                    gravity = 2,
-                    urgency = 2,
-                    trend = 2,
-                    gutScore = 2 * 2 * 2, // 8 - Baixa
-                    isCompleted = false,
-                    xpReward = 28
-                ),
-                TaskEntity(
-                    id = 5,
-                    title = "Configurar ambiente inicial e repositório Git",
-                    description = "Primeira entrega do ciclo de desenvolvimento.",
-                    category = "Estudo",
-                    gravity = 3,
-                    urgency = 4,
-                    trend = 3,
-                    gutScore = 36,
-                    isCompleted = true,
-                    completedAt = System.currentTimeMillis() - 3600_000 * 4,
-                    xpReward = 56
-                )
-            )
-            db.taskDao().insertAll(initialTasks)
-
-            // Seed Initial Badges / Achievements with academic rationale
             val achievements = listOf(
                 AchievementEntity(
                     id = "first_task",
-                    title = "Primeiro Disparo",
-                    description = "Cadastrou e avaliou a primeira tarefa no método GUT.",
+                    title = "Iniciador do Fluxo",
+                    description = "Avalie tarefas na Matriz GUT.",
                     iconName = "flag",
-                    isUnlocked = true,
-                    unlockedAt = System.currentTimeMillis() - 3600_000 * 24,
-                    xpBonus = 50,
-                    academicRationale = "Reduz o atrito cognitivo inicial de priorização em mais de 30%."
+                    isUnlocked = false,
+                    unlockedAt = null,
+                    xpBonus = 50
                 ),
                 AchievementEntity(
                     id = "crisis_tamer",
                     title = "Domador de Crises",
-                    description = "Concluiu com sucesso uma tarefa com Score GUT ≥ 100.",
+                    description = "Resolva tarefas de alta prioridade (Score GUT ≥ 60).",
                     iconName = "local_fire_department",
                     isUnlocked = false,
-                    xpBonus = 100,
-                    academicRationale = "Reforço comportamental positivo para resolução de gargalos de alto risco."
+                    unlockedAt = null,
+                    xpBonus = 100
                 ),
                 AchievementEntity(
                     id = "focus_master",
                     title = "Foco Inabalável",
-                    description = "Completou um bloco de Foco Pomodoro sem interrupções.",
+                    description = "Acumule minutos em blocos Pomodoro.",
                     iconName = "timer",
-                    isUnlocked = true,
-                    unlockedAt = System.currentTimeMillis() - 3600_000 * 2,
-                    xpBonus = 60,
-                    academicRationale = "Integração do foco deliberado aumenta taxa de conclusão em 45%."
+                    isUnlocked = false,
+                    unlockedAt = null,
+                    xpBonus = 60
                 ),
                 AchievementEntity(
                     id = "matrix_strategist",
                     title = "Mente Estratégica",
-                    description = "Avaliou pelo menos 5 tarefas usando perguntas humanizadas.",
+                    description = "Registre decisões priorizadas com consistência.",
                     iconName = "analytics",
                     isUnlocked = false,
-                    xpBonus = 80,
-                    academicRationale = "Supera o viés de urgência artificial em favor do impacto real."
+                    unlockedAt = null,
+                    xpBonus = 80
                 ),
                 AchievementEntity(
                     id = "streak_champion",
-                    title = "Sequência de Foco",
-                    description = "Manteve 3 dias seguidos com ao menos 1 tarefa concluída.",
+                    title = "Sequência de Ouro",
+                    description = "Mantenha dias consecutivos de foco e entregas.",
                     iconName = "bolt",
                     isUnlocked = false,
-                    xpBonus = 120,
-                    academicRationale = "Formação de hábitos por repetição continuada e consistência diária."
+                    unlockedAt = null,
+                    xpBonus = 120
                 ),
                 AchievementEntity(
                     id = "productivity_titan",
-                    title = "Titã da Produtividade",
-                    description = "Concluiu 10 tarefas priorizadas pelo GUTFlow.",
+                    title = "Titã da Execução",
+                    description = "Conclua tarefas priorizadas no GUTFlow.",
                     iconName = "military_tech",
                     isUnlocked = false,
-                    xpBonus = 150,
-                    academicRationale = "Alcance do KPI de adesão de longo prazo (≥ 70%)."
+                    unlockedAt = null,
+                    xpBonus = 150
                 )
             )
             db.achievementDao().insertAll(achievements)

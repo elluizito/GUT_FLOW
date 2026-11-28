@@ -24,8 +24,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MilitaryTech
@@ -35,8 +38,14 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WorkspacePremium
+import com.example.billing.BillingProducts
+import com.example.ui.theme.GoldAccent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,107 +136,122 @@ data class TrophyItem(
     val description: String,
     val icon: ImageVector,
     val currentTier: TrophyMaterial,
+    val nextTier: TrophyMaterial?,
     val currentProgress: Int,
+    val tierStartProgress: Int,
     val targetProgress: Int,
+    val thresholds: List<Int>,
     val unitLabel: String,
     val nextXpBonus: Int,
-    val isUnlocked: Boolean
+    val isUnlocked: Boolean,
+    val isMaxTier: Boolean
 ) {
     val progressRatio: Float
-        get() = if (targetProgress > 0) (currentProgress.toFloat() / targetProgress.toFloat()).coerceIn(0f, 1f) else 1f
+        get() {
+            if (isMaxTier) return 1f
+            val span = (targetProgress - tierStartProgress).coerceAtLeast(1)
+            val earnedInTier = (currentProgress - tierStartProgress).coerceIn(0, span)
+            return earnedInTier.toFloat() / span.toFloat()
+        }
 }
 
 @Composable
 fun ProfileAchievementsScreen(
     viewModel: GutFlowViewModel,
+    onOpenPaywall: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val isPro by viewModel.isPro.collectAsStateWithLifecycle()
+    val activePlanTier by viewModel.activePlanTier.collectAsStateWithLifecycle()
+    val streakShields by viewModel.streakShields.collectAsStateWithLifecycle()
+    val billingState by viewModel.billingState.collectAsStateWithLifecycle()
 
     var showDeveloperDialog by remember { mutableStateOf(false) }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
     var selectedTrophyForDetail by remember { mutableStateOf<TrophyItem?>(null) }
 
-    // Map user progress to the 4-tier Trophy Collection
+    // Coleção de 8 Troféus com metas crescentes estruturadas: Bronze -> Prata -> Ouro -> Platina
     val trophies = remember(userProfile) {
         listOf(
             calculateTrophy(
                 id = "first_task",
                 title = "Iniciador do Fluxo",
-                description = "Avalie e estruture tarefas utilizando as 3 perguntas naturais da Matriz GUT.",
+                description = "Avalie e priorize atividades usando a Matriz GUT.",
                 icon = Icons.Default.Flag,
                 progress = userProfile.evaluatedTasksCount,
-                thresholds = listOf(1, 5, 15, 30),
+                thresholds = listOf(1, 5, 15, 40),
                 unit = "tarefas avaliadas",
                 xpBase = 50
             ),
             calculateTrophy(
                 id = "crisis_tamer",
                 title = "Domador de Crises",
-                description = "Resolva missões com prioridade Crítica (Score GUT superior a 60).",
+                description = "Conclua tarefas de Alta ou Crítica prioridade (Score GUT ≥ 60).",
                 icon = Icons.Default.LocalFireDepartment,
                 progress = userProfile.criticalTasksSolved,
-                thresholds = listOf(1, 3, 7, 15),
+                thresholds = listOf(1, 5, 15, 30),
                 unit = "crises mitigadas",
                 xpBase = 100
             ),
             calculateTrophy(
                 id = "focus_master",
                 title = "Foco Inabalável",
-                description = "Acumule blocos deliberados de atenção contínua no Modo Foco.",
+                description = "Acumule minutos de atenção plena no cronômetro Pomodoro.",
                 icon = Icons.Default.Timer,
                 progress = userProfile.totalFocusMinutes,
-                thresholds = listOf(25, 75, 150, 300),
-                unit = "minutos focados",
+                thresholds = listOf(25, 100, 300, 600),
+                unit = "min focados",
                 xpBase = 60
             ),
             calculateTrophy(
                 id = "matrix_strategist",
                 title = "Mente Estratégica",
-                description = "Crie consistência priorizando decisões antes de agir.",
+                description = "Mantenha disciplina priorizando decisões antes de executar.",
                 icon = Icons.Default.Psychology,
                 progress = userProfile.evaluatedTasksCount,
-                thresholds = listOf(3, 10, 25, 50),
-                unit = "decisões registradas",
+                thresholds = listOf(3, 10, 30, 75),
+                unit = "decisões GUT",
                 xpBase = 80
             ),
             calculateTrophy(
                 id = "streak_champion",
                 title = "Sequência de Ouro",
-                description = "Mantenha uma rotina ininterrupta de foco diário.",
+                description = "Construa constância mantendo dias seguidos de entregas.",
                 icon = Icons.Default.Bolt,
                 progress = userProfile.currentStreak,
-                thresholds = listOf(2, 5, 10, 20),
-                unit = "dias consecutivos",
+                thresholds = listOf(3, 7, 15, 30),
+                unit = "dias seguidos",
                 xpBase = 120
             ),
             calculateTrophy(
                 id = "productivity_titan",
                 title = "Titã da Execução",
-                description = "Conclua tarefas priorizadas com êxito eliminando gargalos.",
+                description = "Conclua tarefas da sua fila priorizada eliminando gargalos.",
                 icon = Icons.Default.MilitaryTech,
                 progress = userProfile.completedTasksCount,
-                thresholds = listOf(3, 10, 25, 50),
+                thresholds = listOf(5, 15, 40, 100),
                 unit = "tarefas concluídas",
                 xpBase = 150
             ),
             calculateTrophy(
                 id = "rank_commander",
-                title = "Comandante do Nível",
-                description = "Alcance novos patamares de maestria e experiência pessoal.",
+                title = "Mestre de Experiência",
+                description = "Acumule XP concluindo missões e sessões de foco.",
                 icon = Icons.Default.WorkspacePremium,
-                progress = userProfile.level,
-                thresholds = listOf(2, 3, 4, 5),
-                unit = "níveis de maestria",
+                progress = userProfile.xp,
+                thresholds = listOf(200, 600, 1500, 3000),
+                unit = "XP acumulados",
                 xpBase = 200
             ),
             calculateTrophy(
                 id = "unstoppable",
                 title = "Fluxo Imparável",
-                description = "Pontuação combinada de tarefas concluídas e sessões de foco.",
+                description = "Soma de tarefas concluídas e blocos Pomodoro finalizados.",
                 icon = Icons.Default.Star,
                 progress = userProfile.completedTasksCount + (userProfile.totalFocusMinutes / 25),
-                thresholds = listOf(5, 15, 30, 60),
-                unit = "marcos alcançados",
+                thresholds = listOf(5, 20, 50, 120),
+                unit = "marcos totais",
                 xpBase = 180
             )
         )
@@ -330,7 +355,276 @@ fun ProfileAchievementsScreen(
             }
         }
 
-        // 3. Métricas de Impacto Comportamental (Movidas para o Perfil)
+        // 2.5. Assinatura GUTFlow Pro (Monetização Google Play Billing)
+        item {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_pro_subscription_card"),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(
+                    width = if (isPro) 1.5.dp else 1.dp,
+                    color = GoldAccent.copy(alpha = if (isPro) 0.7f else 0.35f)
+                )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    GoldAccent.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        .padding(16.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = GoldAccent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.6f)),
+                                modifier = Modifier.size(46.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.WorkspacePremium,
+                                        contentDescription = "GUTFlow Pro",
+                                        tint = GoldAccent,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (isPro) activePlanTier.displayName else "GUTFlow Pro",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (isPro) FlowEmeraldLow.copy(alpha = 0.18f) else GoldAccent.copy(alpha = 0.2f)
+                                    ) {
+                                        Text(
+                                            text = if (isPro) "ATIVO" else "7 DIAS GRÁTIS",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = if (isPro) FlowEmeraldLow else GoldAccent,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = if (isPro) {
+                                        "Tarefas ilimitadas, Pomodoro 15–60m, relatórios exportáveis e $streakShields escudos de streak."
+                                    } else {
+                                        "Desbloqueie tarefas ilimitadas, Pomodoro personalizável, relatórios e escudos de streak."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isPro) {
+                                OutlinedButton(
+                                    onClick = { viewModel.openGooglePlaySubscriptions(context) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("btn_profile_manage_subscription")
+                                ) {
+                                    Text("Gerenciar no Google Play")
+                                }
+                            } else {
+                                Button(
+                                    onClick = { onOpenPaywall(null) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = GoldAccent,
+                                        contentColor = Color(0xFF090D16)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("btn_profile_upgrade_pro")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.WorkspacePremium,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Conhecer Planos Pro",
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { viewModel.restorePurchases() },
+                                    enabled = !billingState.isRestoring,
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.testTag("btn_profile_restore_purchases")
+                                ) {
+                                    Text(
+                                        text = if (billingState.isRestoring) "..." else "Restaurar",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                        }
+
+                        billingState.statusMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FlowEmeraldLow
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Conta Google, Firestore & Integração Calendar
+        item {
+            val googleUser by viewModel.currentGoogleUser.collectAsStateWithLifecycle()
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val coroutineScope = rememberCoroutineScope()
+            val credentialManager = remember { androidx.credentials.CredentialManager.create(context) }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Conta & Sincronização em Nuvem",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    // User Info
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = FlowCyanPrimary.copy(alpha = 0.12f),
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.CloudDone,
+                                    contentDescription = null,
+                                    tint = FlowCyanPrimary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = googleUser?.displayName ?: "Usuário Google Conectado",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = googleUser?.email ?: "Sincronização com Cloud Firestore Ativa",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                performSignOut(
+                                    credentialManager = credentialManager,
+                                    scope = coroutineScope,
+                                    onComplete = {
+                                        viewModel.currentGoogleUser.value = null
+                                    }
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("btn_logout_google")
+                        ) {
+                            Icon(imageVector = Icons.Default.ExitToApp, contentDescription = "Sair", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Sair", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+
+                    // Google Calendar integration banner
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = FlowAmberLight.copy(alpha = 0.15f),
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = FlowAmberLight,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Google Calendar Integrado",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Agende qualquer prioridade GUT diretamente na sua agenda oficial.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = FlowEmeraldLow.copy(alpha = 0.15f)
+                        ) {
+                            Text(
+                                text = "Ativo",
+                                color = FlowEmeraldLow,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Métricas de Impacto Comportamental (Movidas para o Perfil)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -368,6 +662,40 @@ fun ProfileAchievementsScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+
+                // Exportação de Relatório de Produtividade (Recurso GUTFlow Pro)
+                val reportContext = androidx.compose.ui.platform.LocalContext.current
+                OutlinedButton(
+                    onClick = {
+                        if (isPro) {
+                            viewModel.exportProductivityReport(reportContext)
+                        } else {
+                            onOpenPaywall("Exporte relatórios completos com suas métricas GUT, tempo em foco e crises mitigadas com o GUTFlow Pro.")
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPro) FlowCyanPrimary.copy(alpha = 0.6f) else GoldAccent.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .testTag("btn_export_productivity_report")
+                ) {
+                    Icon(
+                        imageVector = if (isPro) Icons.Default.Share else Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = if (isPro) FlowCyanPrimary else GoldAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isPro) "Exportar Relatório de Produtividade" else "Exportar Relatório Completo (PRO)",
+                        color = if (isPro) FlowCyanPrimary else GoldAccent,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
             }
         }
 
@@ -391,13 +719,14 @@ fun ProfileAchievementsScreen(
                     )
                 }
 
+                val unlockedCount = trophies.count { it.isUnlocked }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = FlowAmberLight.copy(alpha = 0.15f),
                     border = BorderStroke(1.dp, FlowAmberLight.copy(alpha = 0.35f))
                 ) {
                     Text(
-                        text = "${trophies.size} Medalhas",
+                        text = "$unlockedCount/${trophies.size} Conquistadas",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = FlowAmberLight,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -436,6 +765,31 @@ fun ProfileAchievementsScreen(
                             }
                         }
                     }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+
+                    // Ação segura para reiniciar atividades e troféus do zero
+                    OutlinedButton(
+                        onClick = { showResetConfirmDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_reset_all_progress")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteSweep,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Zerar Atividades e Troféus",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
                 }
             }
         }
@@ -449,10 +803,51 @@ fun ProfileAchievementsScreen(
         )
     }
 
+    // Confirmação de Reset Geral (Atividades + Métricas + Sala de Troféus)
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            title = {
+                Text(
+                    text = "Zerar atividades e troféus?",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text(
+                    text = "Todas as suas tarefas pendentes/concluídas, XP, sequência e medalhas da Sala de Troféus voltarão ao zero para um novo começo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.resetAllProgress()
+                        showResetConfirmDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("btn_confirm_reset_all")
+                ) {
+                    Text("Sim, Zerar Tudo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirmDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     // C. Painel Oculto do Avaliador / Banca Acadêmica
     if (showDeveloperDialog) {
         EvaluatorSettingsDialog(
             viewModel = viewModel,
+            onRequestResetAll = {
+                showDeveloperDialog = false
+                showResetConfirmDialog = true
+            },
             onDismiss = { showDeveloperDialog = false }
         )
     }
@@ -673,7 +1068,7 @@ private fun TrophyDetailDialog(
                     textAlign = TextAlign.Center
                 )
 
-                // Progresso Numérico Exato
+                // Progresso Numérico Exato & Escada de Metas Crescentes (Bronze -> Prata -> Ouro -> Platina)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -681,22 +1076,27 @@ private fun TrophyDetailDialog(
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val nextLabel = when {
+                                trophy.isMaxTier -> "Nível Máximo Atingido"
+                                !trophy.isUnlocked -> "Meta para Bronze"
+                                else -> "Meta para ${trophy.nextTier?.label ?: "Próximo"}"
+                            }
                             Text(
-                                text = "Progresso Atual",
+                                text = nextLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
                                 text = "${trophy.currentProgress} / ${trophy.targetProgress} ${trophy.unitLabel}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = tier.primaryColor
+                                color = if (trophy.isUnlocked) tier.primaryColor else FlowCyanLight
                             )
                         }
 
@@ -706,7 +1106,7 @@ private fun TrophyDetailDialog(
                                 .fillMaxWidth()
                                 .height(8.dp)
                                 .clip(RoundedCornerShape(4.dp)),
-                            color = tier.primaryColor,
+                            color = if (trophy.isUnlocked) tier.primaryColor else FlowCyanLight,
                             trackColor = MaterialTheme.colorScheme.surface
                         )
 
@@ -721,10 +1121,76 @@ private fun TrophyDetailDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "+${trophy.nextXpBonus} XP no próximo nível",
+                                text = if (trophy.isMaxTier) "Platina Completa!" else "+${trophy.nextXpBonus} XP ao evoluir",
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                 color = FlowAmberLight
                             )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+
+                        // Metas Crescentes: Bronze -> Prata -> Ouro -> Platina
+                        Text(
+                            text = "Metas Crescentes",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val materials = listOf(
+                                TrophyMaterial.BRONZE,
+                                TrophyMaterial.PRATA,
+                                TrophyMaterial.OURO,
+                                TrophyMaterial.PLATINA
+                            )
+                            materials.forEachIndexed { idx, mat ->
+                                val goal = trophy.thresholds.getOrElse(idx) { 0 }
+                                val reached = trophy.currentProgress >= goal
+                                val isNextTarget = !reached && (idx == 0 || trophy.currentProgress >= trophy.thresholds[idx - 1])
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = when {
+                                        reached -> mat.primaryColor.copy(alpha = 0.18f)
+                                        isNextTarget -> MaterialTheme.colorScheme.surface
+                                        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isNextTarget) 1.5.dp else 1.dp,
+                                        color = when {
+                                            reached -> mat.primaryColor.copy(alpha = 0.75f)
+                                            isNextTarget -> mat.primaryColor.copy(alpha = 0.5f)
+                                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                        }
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = mat.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = if (reached || isNextTarget) mat.primaryColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = if (reached) "✓ $goal" else "$goal",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
+                                            color = if (reached) mat.primaryColor else MaterialTheme.colorScheme.onSurface.copy(alpha = if (isNextTarget) 0.9f else 0.5f),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -748,6 +1214,7 @@ private fun TrophyDetailDialog(
 @Composable
 private fun EvaluatorSettingsDialog(
     viewModel: GutFlowViewModel,
+    onRequestResetAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -796,6 +1263,19 @@ private fun EvaluatorSettingsDialog(
                 HorizontalDivider()
 
                 Text(
+                    text = "Configuração Google Play Billing (Monetização)",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = GoldAccent
+                )
+                Text(
+                    text = "IDs de produto configurados para a Google Play Console:\n• Assinatura Mensal: ${BillingProducts.SKU_PRO_MONTHLY}\n• Assinatura Anual: ${BillingProducts.SKU_PRO_ANNUAL}\n• Passe Vitalício (INAPP): ${BillingProducts.SKU_PRO_LIFETIME}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                HorizontalDivider()
+
+                Text(
                     text = "Demonstração para a Banca",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = FlowCyanPrimary
@@ -809,7 +1289,21 @@ private fun EvaluatorSettingsDialog(
                 ) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Recarregar Tarefas de Teste")
+                    Text("Carregar Tarefas de Demonstração")
+                }
+                OutlinedButton(
+                    onClick = onRequestResetAll,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteSweep,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Zerar Atividades e Troféus", color = MaterialTheme.colorScheme.error)
                 }
             }
         },
@@ -822,7 +1316,8 @@ private fun EvaluatorSettingsDialog(
 }
 
 /**
- * Helper para calcular dinamicamente o material tier e progresso de cada troféu
+ * Helper para calcular dinamicamente o nível metálico (Bronze -> Prata -> Ouro -> Platina)
+ * e o progresso dentro da faixa atual de cada troféu.
  */
 private fun calculateTrophy(
     id: String,
@@ -834,28 +1329,51 @@ private fun calculateTrophy(
     unit: String,
     xpBase: Int
 ): TrophyItem {
-    val isUnlocked = progress >= thresholds[0]
+    val bronzeGoal = thresholds[0]
+    val silverGoal = thresholds[1]
+    val goldGoal = thresholds[2]
+    val platinumGoal = thresholds[3]
 
-    val tier = when {
-        progress >= thresholds[3] -> TrophyMaterial.PLATINA
-        progress >= thresholds[2] -> TrophyMaterial.OURO
-        progress >= thresholds[1] -> TrophyMaterial.PRATA
+    val isUnlocked = progress >= bronzeGoal
+    val isMaxTier = progress >= platinumGoal
+
+    val currentTier = when {
+        progress >= platinumGoal -> TrophyMaterial.PLATINA
+        progress >= goldGoal -> TrophyMaterial.OURO
+        progress >= silverGoal -> TrophyMaterial.PRATA
         else -> TrophyMaterial.BRONZE
     }
 
-    val target = when {
-        !isUnlocked -> thresholds[0]
-        tier == TrophyMaterial.BRONZE -> thresholds[1]
-        tier == TrophyMaterial.PRATA -> thresholds[2]
-        tier == TrophyMaterial.OURO -> thresholds[3]
-        else -> thresholds[3]
+    val nextTier = when {
+        !isUnlocked -> TrophyMaterial.BRONZE
+        currentTier == TrophyMaterial.BRONZE -> TrophyMaterial.PRATA
+        currentTier == TrophyMaterial.PRATA -> TrophyMaterial.OURO
+        currentTier == TrophyMaterial.OURO -> TrophyMaterial.PLATINA
+        else -> null
     }
 
-    val nextXp = when (tier) {
-        TrophyMaterial.BRONZE -> xpBase
-        TrophyMaterial.PRATA -> xpBase + 30
-        TrophyMaterial.OURO -> xpBase + 60
-        TrophyMaterial.PLATINA -> xpBase + 100
+    val tierStart = when {
+        !isUnlocked -> 0
+        currentTier == TrophyMaterial.BRONZE -> bronzeGoal
+        currentTier == TrophyMaterial.PRATA -> silverGoal
+        currentTier == TrophyMaterial.OURO -> goldGoal
+        else -> platinumGoal
+    }
+
+    val target = when {
+        !isUnlocked -> bronzeGoal
+        currentTier == TrophyMaterial.BRONZE -> silverGoal
+        currentTier == TrophyMaterial.PRATA -> goldGoal
+        currentTier == TrophyMaterial.OURO -> platinumGoal
+        else -> platinumGoal
+    }
+
+    val nextXp = when {
+        !isUnlocked -> xpBase
+        currentTier == TrophyMaterial.BRONZE -> xpBase + 40
+        currentTier == TrophyMaterial.PRATA -> xpBase + 90
+        currentTier == TrophyMaterial.OURO -> xpBase + 160
+        else -> 0
     }
 
     return TrophyItem(
@@ -863,12 +1381,16 @@ private fun calculateTrophy(
         title = title,
         description = description,
         icon = icon,
-        currentTier = tier,
+        currentTier = currentTier,
+        nextTier = nextTier,
         currentProgress = progress,
+        tierStartProgress = tierStart,
         targetProgress = target,
+        thresholds = thresholds,
         unitLabel = unit,
         nextXpBonus = nextXp,
-        isUnlocked = isUnlocked
+        isUnlocked = isUnlocked,
+        isMaxTier = isMaxTier
     )
 }
 
